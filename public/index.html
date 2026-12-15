@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SC-8 — skill catalog studio</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 920px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { margin-bottom: .2rem; }
+  .sub { opacity: .75; margin-top: 0; }
+  section { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 12px; padding: 1rem 1.25rem; margin: 1rem 0; }
+  label { display: block; font-weight: 600; margin: .6rem 0 .25rem; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: .55rem .7rem; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); background: transparent; color: inherit; font: inherit; }
+  textarea { min-height: 180px; font-family: ui-monospace, monospace; font-size: .9em; }
+  button { margin-top: .7rem; padding: .55rem 1.1rem; border-radius: 8px; border: 0; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
+  button.secondary { background: transparent; color: inherit; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); }
+  .card { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 10px; padding: .8rem 1rem; margin: .6rem 0; }
+  .score { font-weight: 700; }
+  .ok { color: #137333; } .bad { color: #b3261e; } .warn { color: #b06000; }
+  ul { margin: .4rem 0; padding-left: 1.2rem; }
+  pre { overflow-x: auto; background: color-mix(in srgb, currentColor 7%, transparent); padding: .8rem; border-radius: 8px; }
+  .meta { opacity: .7; font-size: .9em; }
+</style>
+</head>
+<body>
+<h1>SC-8</h1>
+<p class="sub">Agent skill catalog studio — scan, validate, and recommend skills. Runs locally; skill scripts are never executed.</p>
+
+<section>
+  <h2>Catalog</h2>
+  <label for="path">Folder to scan (blank = bundled examples)</label>
+  <input id="path" placeholder="/path/to/skills">
+  <button id="scan">Scan</button>
+  <button id="examples" class="secondary">Load examples</button>
+  <div id="catalog"></div>
+</section>
+
+<section>
+  <h2>Which skill for this task?</h2>
+  <label for="task">Task</label>
+  <input id="task" value="write release notes from the changelog for the new version">
+  <button id="recommend">Recommend</button>
+  <div id="recommendations"></div>
+</section>
+
+<section>
+  <h2>Validate a SKILL.md</h2>
+  <label for="folder">Folder name</label>
+  <input id="folder" value="release-notes">
+  <label for="text">SKILL.md contents</label>
+  <textarea id="text">---
+name: release-notes
+description: Writes release notes from a changelog. Use when the user asks for release notes or a version announcement.
+license: MIT
+tags: [writing, changelog]
+---
+
+# Release Notes
+
+## Steps
+
+1. Read the changelog the user provided.
+2. Group changes into Added, Changed, and Fixed.
+3. Write one plain sentence per change and verify dates and links.
+</textarea>
+  <button id="validate">Validate</button>
+  <div id="validation"></div>
+</section>
+
+<section>
+  <h2>Scaffold a new skill</h2>
+  <label for="newname">Name</label>
+  <input id="newname" placeholder="meeting-summary">
+  <label for="newdesc">Description (optional)</label>
+  <input id="newdesc" placeholder="Summarises meeting notes. Use when...">
+  <button id="scaffold">Generate</button>
+  <div id="scaffolded"></div>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function post(path, payload) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function issueList(issues) {
+  if (!issues.length) return '<p class="ok">No issues.</p>';
+  return '<ul>' + issues.map((i) =>
+    `<li><span class="${i.level === 'error' ? 'bad' : 'warn'}">${esc(i.level)}</span> ${esc(i.message)}</li>`).join('') + '</ul>';
+}
+
+function renderCatalog(catalog) {
+  let html = `<p>${catalog.count} skill(s), ${catalog.valid} valid, average score <span class="score">${catalog.averageScore}/100</span></p>`;
+  for (const s of catalog.skills) {
+    html += `<div class="card"><b>${esc(s.name)}</b> <span class="score ${s.ok ? 'ok' : 'bad'}">${s.score}/100</span>
+      <p>${esc(s.description)}</p>
+      <p class="meta">${esc((s.meta.tags || []).join(', '))}${s.meta.version ? ' · v' + esc(s.meta.version) : ''} · ${s.files.length} file(s)</p>
+      ${issueList(s.issues)}</div>`;
+  }
+  for (const d of catalog.duplicates) html += `<p class="bad">Duplicate name "${esc(d.name)}": ${esc(d.paths.join(', '))}</p>`;
+  for (const o of catalog.overlaps) html += `<p class="warn">Overlap ${esc(o.a)} / ${esc(o.b)} (${o.similarity}) share: ${esc(o.shared.join(', '))}</p>`;
+  $('catalog').innerHTML = html;
+}
+
+$('scan').onclick = async () => {
+  try {
+    const path = $('path').value.trim();
+    renderCatalog(path ? await post('/api/scan', { path }) : await (await fetch('/api/examples')).json());
+  } catch (e) { $('catalog').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+};
+$('examples').onclick = async () => {
+  try { renderCatalog(await (await fetch('/api/examples')).json()); }
+  catch (e) { $('catalog').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+};
+$('recommend').onclick = async () => {
+  try {
+    const { results } = await post('/api/recommend', { path: $('path').value.trim() || undefined, task: $('task').value });
+    $('recommendations').innerHTML = results.length
+      ? results.map((r) => `<div class="card"><b>${esc(r.name)}</b> <span class="score">${r.score.toFixed(2)}</span><p>${esc(r.description)}</p><p class="meta">${esc(r.reason)}</p></div>`).join('')
+      : '<p>No skill matches. Consider scaffolding one below.</p>';
+  } catch (e) { $('recommendations').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+};
+$('validate').onclick = async () => {
+  try {
+    const r = await post('/api/validate', { folder: $('folder').value.trim(), text: $('text').value });
+    $('validation').innerHTML = `<p><b>${esc(r.name)}</b> <span class="score ${r.ok ? 'ok' : 'bad'}">${r.score}/100 ${r.ok ? '(valid)' : '(invalid)'}</span></p>${issueList(r.issues)}`;
+  } catch (e) { $('validation').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+};
+$('scaffold').onclick = async () => {
+  try {
+    const r = await post('/api/scaffold', { name: $('newname').value, description: $('newdesc').value });
+    $('scaffolded').innerHTML = Object.entries(r.files)
+      .map(([name, content]) => `<p class="meta">${esc(r.name)}/${esc(name)}</p><pre>${esc(content)}</pre>`).join('');
+  } catch (e) { $('scaffolded').innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+};
+
+$('examples').click();
+</script>
+</body>
+</html>
