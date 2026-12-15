@@ -1,0 +1,27 @@
+{
+  "name": "sc8",
+  "version": "1.0.0",
+  "description": "Agent skill catalog manager: scan, validate, search, recommend, scaffold, install and export SKILL.md folders. Zero dependencies.",
+  "main": "src/sc8.js",
+  "bin": {
+    "sc8": "src/cli.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/cli.js serve",
+    "demo": "node src/cli.js demo"
+  },
+  "keywords": [
+    "agent-skills",
+    "skill-catalog",
+    "claude-code",
+    "codex",
+    "mcp",
+    "cli",
+    "zero-dependencies"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}
